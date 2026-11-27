@@ -219,8 +219,12 @@ export default function App() {
   useEffect(() => {
     if (!isBibleStudyUnlocked && trackerMode === 'bible') {
       setTrackerMode('prayer');
+    } else if (isBibleStudyUnlocked && trackerMode !== 'bible') {
+      setTrackerMode('bible');
     }
   }, [isBibleStudyUnlocked, trackerMode]);
+
+  const isBibleMode = trackerMode === 'bible' && isBibleStudyUnlocked;
 
   // Main UI State
   const [darkMode, setDarkMode] = useState(true);
@@ -507,11 +511,16 @@ export default function App() {
     signOut(auth);
   };
 
-  // Prayer Log Submission (Original Validation Preserved)
+  // Prayer Log Submission (Deactivated when Bible Study is Active)
   const handleLogSubmit = async (e) => {
     e.preventDefault();
     setLogError('');
     setLogSuccess('');
+
+    if (isBibleMode) {
+      setLogError('Prayer Mileage is paused while the 30-Day Bible Study is active.');
+      return;
+    }
 
     const hrs = Math.max(0, Math.min(3, parseInt(logHours, 10) || 0));
     const mins = Math.max(0, Math.min(59, parseInt(logMinutes, 10) || 0));
@@ -1101,8 +1110,6 @@ export default function App() {
     );
   }
 
-  const isBibleMode = trackerMode === 'bible' && isBibleStudyUnlocked;
-
   // --- AUTHENTICATED MAIN APPLICATION ---
   return (
     <div className={`min-h-screen ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} transition-colors duration-300 pb-16`}>
@@ -1120,13 +1127,13 @@ export default function App() {
               </h1>
               <p className="text-[11px] text-slate-400">
                 {isBibleMode
-                  ? '30-Day Challenge • Starts Dec 1, 2026'
+                  ? '30-Day Challenge • Dec 1 – Dec 30, 2026'
                   : `30-Day Spiritual Endurance • coming next : Bible Study Milage (${daysUntilDec1}d)`}
               </p>
             </div>
           </div>
 
-          {/* Primary Module Toggle */}
+          {/* Primary Module Toggle (Prayer Mileage hidden when Bible Study is active) */}
           <div className={`flex p-1 rounded-xl border ${darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
             <button
               type="button"
@@ -1155,14 +1162,17 @@ export default function App() {
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => { setTrackerMode('prayer'); setLogError(''); setLogSuccess(''); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${!isBibleMode ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
-            >
-              <Flame className="w-3.5 h-3.5" />
-              <span>Prayer Mileage</span>
-            </button>
+
+            {!isBibleMode && (
+              <button
+                type="button"
+                onClick={() => { setTrackerMode('prayer'); setLogError(''); setLogSuccess(''); }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow"
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>Prayer Mileage</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
