@@ -138,6 +138,7 @@ const BIBLE_BOOKS = [
 ];
 
 // --- 30-Day Challenge Window: Dec 1 – Dec 30, 2026 ---
+const BIBLE_UNLOCK_DATE = '2026-12-01';
 const BIBLE_CHALLENGE_START = '2026-12-01';
 const BIBLE_CHALLENGE_END = '2026-12-30';
 const BIBLE_GOAL_SM = 150;
@@ -192,6 +193,15 @@ function formatTimeAgo(isoString) {
 }
 
 export default function App() {
+  const todayIso = new Date().toISOString().split('T')[0];
+  const isBibleStudyUnlocked = todayIso >= BIBLE_UNLOCK_DATE;
+
+  const daysUntilDec1 = useMemo(() => {
+    const startMs = new Date(`${BIBLE_UNLOCK_DATE}T00:00:00`).getTime();
+    const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
+    return Math.max(0, Math.ceil((startMs - nowMs) / (1000 * 60 * 60 * 24)));
+  }, [todayIso]);
+
   // Auth state
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -204,7 +214,13 @@ export default function App() {
   const [isSendingReset, setIsSendingReset] = useState(false);
 
   // Module Mode: 'bible' | 'prayer'
-  const [trackerMode, setTrackerMode] = useState('bible');
+  const [trackerMode, setTrackerMode] = useState(isBibleStudyUnlocked ? 'bible' : 'prayer');
+
+  useEffect(() => {
+    if (!isBibleStudyUnlocked && trackerMode === 'bible') {
+      setTrackerMode('prayer');
+    }
+  }, [isBibleStudyUnlocked, trackerMode]);
 
   // Main UI State
   const [darkMode, setDarkMode] = useState(true);
@@ -252,8 +268,6 @@ export default function App() {
   const [communityLogs, setCommunityLogs] = useState([]);
   const [userBibleLogs, setUserBibleLogs] = useState([]);
   const [communityBibleLogs, setCommunityBibleLogs] = useState([]);
-
-  const todayIso = new Date().toISOString().split('T')[0];
 
   const challengeContext = useMemo(() => {
     const activeDay = CHALLENGE_DAYS.find(d => d.date === todayIso);
@@ -557,6 +571,11 @@ export default function App() {
     e.preventDefault();
     setLogError('');
     setLogSuccess('');
+
+    if (!isBibleStudyUnlocked) {
+      setLogError('30-Day Bible Study Mileage unlocks on December 1, 2026.');
+      return;
+    }
 
     const chCount = selectedChapters.length;
     const vCount = Math.max(0, parseInt(versesMemorized, 10) || 0);
@@ -1082,7 +1101,7 @@ export default function App() {
     );
   }
 
-  const isBibleMode = trackerMode === 'bible';
+  const isBibleMode = trackerMode === 'bible' && isBibleStudyUnlocked;
 
   // --- AUTHENTICATED MAIN APPLICATION ---
   return (
@@ -1100,7 +1119,9 @@ export default function App() {
                 {isBibleMode ? 'PDM Bible Study Mileage' : 'PDM Prayer Mileage Tracker'}
               </h1>
               <p className="text-[11px] text-slate-400">
-                {isBibleMode ? '30-Day Challenge • Starts Dec 1, 2026' : '30-Day Spiritual Endurance'}
+                {isBibleMode
+                  ? '30-Day Challenge • Starts Dec 1, 2026'
+                  : `30-Day Spiritual Endurance • coming next : Bible Study Milage (${daysUntilDec1}d)`}
               </p>
             </div>
           </div>
@@ -1108,13 +1129,34 @@ export default function App() {
           {/* Primary Module Toggle */}
           <div className={`flex p-1 rounded-xl border ${darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
             <button
-              onClick={() => { setTrackerMode('bible'); setLogError(''); setLogSuccess(''); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${isBibleMode ? 'bg-emerald-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
+              type="button"
+              disabled={!isBibleStudyUnlocked}
+              title={isBibleStudyUnlocked ? '30-Day Bible Study Mileage' : `coming next : Bible Study Milage (${daysUntilDec1}d left until Dec 1, 2026)`}
+              onClick={() => {
+                if (!isBibleStudyUnlocked) return;
+                setTrackerMode('bible');
+                setLogError('');
+                setLogSuccess('');
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                !isBibleStudyUnlocked
+                  ? 'opacity-60 cursor-not-allowed text-slate-400 bg-slate-900/70 border border-slate-800/80'
+                  : isBibleMode
+                    ? 'bg-emerald-500 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+              }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>30-Day Bible Study</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              {isBibleStudyUnlocked ? (
+                <span>30-Day Bible Study</span>
+              ) : (
+                <span className="whitespace-nowrap">
+                  coming next : Bible Study Milage ({daysUntilDec1}d)
+                </span>
+              )}
             </button>
             <button
+              type="button"
               onClick={() => { setTrackerMode('prayer'); setLogError(''); setLogSuccess(''); }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${!isBibleMode ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
             >
