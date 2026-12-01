@@ -39,12 +39,13 @@ import {
   Users,
   Award,
   BookmarkCheck,
-  Compass,
   CheckSquare,
   MessageSquare,
   Send,
   Search,
-  CornerDownRight
+  CornerDownRight,
+  Copy,
+  Check
 } from 'lucide-react';
 
 // --- Firebase Initialization ---
@@ -137,11 +138,21 @@ const BIBLE_BOOKS = [
   { name: 'Revelation', chapters: 22, testament: 'NT' }
 ];
 
-// --- 30-Day Challenge Window: Dec 1 – Dec 30, 2026 ---
-const BIBLE_UNLOCK_DATE = '2026-12-01';
+const PRAYER_CATEGORIES = [
+  'Personal Prayer',
+  'Intercession',
+  'Healing & Deliverance',
+  'Missions & Evangelism',
+  'Families'
+];
+
+// --- 30-Day Challenge Window & Rules ---
 const BIBLE_CHALLENGE_START = '2026-12-01';
 const BIBLE_CHALLENGE_END = '2026-12-30';
 const BIBLE_GOAL_SM = 150;
+const PRAYER_GOAL_HOURS = 60;
+const MIN_DAILY_CHAPTERS = 3;
+const MAX_DAILY_CHAPTERS = 20;
 
 const CHALLENGE_DAYS = Array.from({ length: 30 }, (_, idx) => {
   const dayNum = idx + 1;
@@ -156,7 +167,7 @@ const CHALLENGE_DAYS = Array.from({ length: 30 }, (_, idx) => {
 const FORUM_CATEGORIES = [
   'Bible Study Insights',
   'Prayer Requests',
-  '30-Day Challenge (Dec 1–30)',
+  'Study & Pray Challenge',
   'General Encouragement'
 ];
 
@@ -192,15 +203,15 @@ function formatTimeAgo(isoString) {
   return `${diffDay}d ago`;
 }
 
-export default function App() {
-  const todayIso = new Date().toISOString().split('T')[0];
-  const isBibleStudyUnlocked = todayIso >= BIBLE_UNLOCK_DATE;
+function getLocalIsoDate(dateObj = new Date()) {
+  const yr = dateObj.getFullYear();
+  const mo = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const da = String(dateObj.getDate()).padStart(2, '0');
+  return `${yr}-${mo}-${da}`;
+}
 
-  const daysUntilDec1 = useMemo(() => {
-    const startMs = new Date(`${BIBLE_UNLOCK_DATE}T00:00:00`).getTime();
-    const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
-    return Math.max(0, Math.ceil((startMs - nowMs) / (1000 * 60 * 60 * 24)));
-  }, [todayIso]);
+export default function App() {
+  const todayIso = useMemo(() => getLocalIsoDate(new Date()), []);
 
   // Auth state
   const [user, setUser] = useState(null);
@@ -213,35 +224,26 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState('');
   const [isSendingReset, setIsSendingReset] = useState(false);
 
-  // Module Mode: 'bible' | 'prayer'
-  const [trackerMode, setTrackerMode] = useState(isBibleStudyUnlocked ? 'bible' : 'prayer');
-
-  useEffect(() => {
-    if (!isBibleStudyUnlocked && trackerMode === 'bible') {
-      setTrackerMode('prayer');
-    } else if (isBibleStudyUnlocked && trackerMode !== 'bible') {
-      setTrackerMode('bible');
-    }
-  }, [isBibleStudyUnlocked, trackerMode]);
-
-  const isBibleMode = trackerMode === 'bible' && isBibleStudyUnlocked;
-
   // Main UI State
   const [darkMode, setDarkMode] = useState(true);
-  const [activeTab, setActiveTab] = useState('dashboard'); 
-  const [leaderboardTab, setLeaderboardTab] = useState('30days');
+  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'log' | 'challenge' | 'forum' | 'history'
+  const [leaderboardTab, setLeaderboardTab] = useState('30days'); // 'alltime' | 'daily' | 'weekly' | '30days'
+  const [historyFilter, setHistoryFilter] = useState('ALL'); // 'ALL' | 'BIBLE' | 'PRAYER'
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyDateFilter, setHistoryDateFilter] = useState('');
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
-  // Prayer Logging Form State (Preserved Intact)
+  // Prayer Logging Form State
   const [logHours, setLogHours] = useState(1);
   const [logMinutes, setLogMinutes] = useState(0);
   const [prayerCategory, setPrayerCategory] = useState('Personal Prayer');
-  const [logDate, setLogDate] = useState(new Date().toISOString().split('T')[0]);
+  const [logDate, setLogDate] = useState(todayIso);
   const [reflection, setReflection] = useState('');
-  const [logSuccess, setLogSuccess] = useState('');
-  const [logError, setLogError] = useState('');
-  const [isSubmittingLog, setIsSubmittingLog] = useState(false);
+  const [prayerSuccess, setPrayerSuccess] = useState('');
+  const [prayerError, setPrayerError] = useState('');
+  const [isSubmittingPrayer, setIsSubmittingPrayer] = useState(false);
 
-  // Flexible Bible Chapter Picker & Daily Logging State
+  // Bible Study Logging Form State (Min 3, Max 20 chapters/day)
   const [testamentFilter, setTestamentFilter] = useState('ALL'); // 'ALL' | 'OT' | 'NT'
   const [selectedBook, setSelectedBook] = useState('John');
   const [selectedChapters, setSelectedChapters] = useState([1, 2, 3]);
@@ -250,9 +252,12 @@ export default function App() {
   const [didJournal, setDidJournal] = useState(true);
   const [versesMemorized, setVersesMemorized] = useState(0);
   const [didDeepDive, setDidDeepDive] = useState(false);
-  const [bibleDate, setBibleDate] = useState(new Date().toISOString().split('T')[0]);
+  const [bibleDate, setBibleDate] = useState(todayIso);
   const [bibleTakeaway, setBibleTakeaway] = useState('');
   const [bibleActionStep, setBibleActionStep] = useState('');
+  const [bibleSuccess, setBibleSuccess] = useState('');
+  const [bibleError, setBibleError] = useState('');
+  const [isSubmittingBible, setIsSubmittingBible] = useState(false);
 
   // Discussion Forum & Comments State
   const [discussionPosts, setDiscussionPosts] = useState([]);
@@ -264,7 +269,7 @@ export default function App() {
   const [postError, setPostError] = useState('');
   const [postSuccess, setPostSuccess] = useState('');
   const [isPostingDiscussion, setIsPostingDiscussion] = useState(false);
-  const [replyDrafts, setReplyDrafts] = useState({}); // { [postId]: string }
+  const [replyDrafts, setReplyDrafts] = useState({});
   const [submittingReplyId, setSubmittingReplyId] = useState(null);
 
   // Firestore Data State
@@ -296,13 +301,19 @@ export default function App() {
     return BIBLE_BOOKS.find(b => b.name === selectedBook) || BIBLE_BOOKS[0];
   }, [selectedBook]);
 
+  const chaptersAlreadyLoggedForSelectedDate = useMemo(() => {
+    return userBibleLogs
+      .filter(log => log.date === bibleDate)
+      .reduce((sum, log) => sum + (Number(log.chapters) || 0), 0);
+  }, [userBibleLogs, bibleDate]);
+
   const handleTestamentChange = (filter) => {
     setTestamentFilter(filter);
     const list = filter === 'ALL' ? BIBLE_BOOKS : BIBLE_BOOKS.filter(b => b.testament === filter);
     if (!list.some(b => b.name === selectedBook) && list.length > 0) {
       const firstBook = list[0];
       setSelectedBook(firstBook.name);
-      const initialEnd = Math.min(3, firstBook.chapters);
+      const initialEnd = Math.min(MIN_DAILY_CHAPTERS, firstBook.chapters);
       setRangeFrom(1);
       setRangeTo(initialEnd);
       setSelectedChapters(Array.from({ length: initialEnd }, (_, i) => i + 1));
@@ -313,24 +324,38 @@ export default function App() {
     setSelectedBook(bookName);
     const book = BIBLE_BOOKS.find(b => b.name === bookName);
     const maxCh = book ? book.chapters : 1;
-    const defaultEnd = Math.min(3, maxCh);
+    const defaultEnd = Math.min(MIN_DAILY_CHAPTERS, maxCh);
     setRangeFrom(1);
     setRangeTo(defaultEnd);
     setSelectedChapters(Array.from({ length: defaultEnd }, (_, i) => i + 1));
+    setBibleError('');
   };
 
   const toggleChapter = (chNum) => {
-    setSelectedChapters(prev =>
-      prev.includes(chNum)
-        ? prev.filter(c => c !== chNum)
-        : [...prev, chNum].sort((a, b) => a - b)
-    );
+    setBibleError('');
+    setSelectedChapters(prev => {
+      if (prev.includes(chNum)) {
+        return prev.filter(c => c !== chNum);
+      }
+      if (prev.length >= MAX_DAILY_CHAPTERS) {
+        setBibleError(`Maximum limit is ${MAX_DAILY_CHAPTERS} chapters per day.`);
+        return prev;
+      }
+      return [...prev, chNum].sort((a, b) => a - b);
+    });
   };
 
   const applyChapterRange = () => {
+    setBibleError('');
     const maxCh = activeBookObj.chapters;
     const start = Math.max(1, Math.min(maxCh, parseInt(rangeFrom, 10) || 1));
-    const end = Math.max(start, Math.min(maxCh, parseInt(rangeTo, 10) || start));
+    let end = Math.max(start, Math.min(maxCh, parseInt(rangeTo, 10) || start));
+
+    if (end - start + 1 > MAX_DAILY_CHAPTERS) {
+      end = start + MAX_DAILY_CHAPTERS - 1;
+      setBibleError(`Daily maximum is ${MAX_DAILY_CHAPTERS} chapters. Range capped at chapters ${start}–${end}.`);
+    }
+
     setRangeFrom(start);
     setRangeTo(end);
     const rangeList = [];
@@ -338,6 +363,14 @@ export default function App() {
       rangeList.push(i);
     }
     setSelectedChapters(rangeList);
+  };
+
+  const handleSelectMaxChapters = () => {
+    setBibleError('');
+    const limit = Math.min(activeBookObj.chapters, MAX_DAILY_CHAPTERS);
+    setRangeFrom(1);
+    setRangeTo(limit);
+    setSelectedChapters(Array.from({ length: limit }, (_, i) => i + 1));
   };
 
   const calculatedScriptureMiles = useMemo(() => {
@@ -369,7 +402,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // 2. Fetch Logs & Discussion Posts from Firestore
+  // 2. Fetch Prayer Logs, Bible Study Logs & Discussion Posts from Firestore
   useEffect(() => {
     if (!user) return;
 
@@ -511,35 +544,30 @@ export default function App() {
     signOut(auth);
   };
 
-  // Prayer Log Submission (Deactivated when Bible Study is Active)
+  // Prayer Log Submission
   const handleLogSubmit = async (e) => {
     e.preventDefault();
-    setLogError('');
-    setLogSuccess('');
-
-    if (isBibleMode) {
-      setLogError('Prayer Mileage is paused while the 30-Day Bible Study is active.');
-      return;
-    }
+    setPrayerError('');
+    setPrayerSuccess('');
 
     const hrs = Math.max(0, Math.min(3, parseInt(logHours, 10) || 0));
     const mins = Math.max(0, Math.min(59, parseInt(logMinutes, 10) || 0));
     const totalHours = hrs + (mins / 60);
 
     if (hrs === 3 && mins > 0) {
-      setLogError('Maximum allowed daily prayer time is 3 hours.');
+      setPrayerError('Maximum allowed daily prayer time is 3 hours.');
       return;
     }
     if (totalHours < 0.5) {
-      setLogError('Minimum prayer time required is 30 minutes.');
+      setPrayerError('Minimum prayer time required is 30 minutes.');
       return;
     }
     if (totalHours > 3.0) {
-      setLogError('Maximum allowed daily prayer time is 3 hours.');
+      setPrayerError('Maximum allowed daily prayer time is 3 hours.');
       return;
     }
 
-    setIsSubmittingLog(true);
+    setIsSubmittingPrayer(true);
 
     try {
       const displayName = user?.displayName || user?.email?.split('@')[0] || 'Prayer Warrior';
@@ -557,54 +585,62 @@ export default function App() {
       await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'prayerLogs'), newEntry);
       await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'prayerLogs'), newEntry);
 
-      setLogSuccess(`Successfully recorded ${hrs}h ${mins}m of prayer!`);
+      setPrayerSuccess(`Recorded ${hrs}h ${mins}m of prayer!`);
       setReflection('');
       setLogHours(1);
       setLogMinutes(0);
       setPrayerCategory('Personal Prayer');
 
-      setTimeout(() => {
-        setLogSuccess('');
-        setActiveTab('dashboard');
-      }, 1500);
+      setTimeout(() => setPrayerSuccess(''), 3000);
     } catch (err) {
-      setLogError('Failed to record prayer session. Please try again.');
+      setPrayerError('Failed to record prayer session. Please try again.');
       console.error(err);
     } finally {
-      setIsSubmittingLog(false);
+      setIsSubmittingPrayer(false);
     }
   };
 
-  // Flexible Bible Study Log Submission
+  // Bible Study Log Submission (Min 3, Max 20 Chapters per day)
   const handleBibleLogSubmit = async (e) => {
     e.preventDefault();
-    setLogError('');
-    setLogSuccess('');
-
-    if (!isBibleStudyUnlocked) {
-      setLogError('30-Day Bible Study Mileage unlocks on December 1, 2026.');
-      return;
-    }
+    setBibleError('');
+    setBibleSuccess('');
 
     const chCount = selectedChapters.length;
     const vCount = Math.max(0, parseInt(versesMemorized, 10) || 0);
+    const totalDailyChapters = chaptersAlreadyLoggedForSelectedDate + chCount;
 
-    if (chCount === 0 && !didJournal && vCount === 0 && !didDeepDive) {
-      setLogError('Please select at least 1 Bible chapter covered or a study activity.');
+    if (chCount < MIN_DAILY_CHAPTERS) {
+      setBibleError(
+        `Minimum requirement is ${MIN_DAILY_CHAPTERS} chapters per session (you selected ${chCount}). If a short book has fewer than 3 chapters, combine chapters from another book or select at least 3 chapters.`
+      );
+      return;
+    }
+
+    if (chCount > MAX_DAILY_CHAPTERS) {
+      setBibleError(`Maximum allowed is ${MAX_DAILY_CHAPTERS} chapters per day (you selected ${chCount}).`);
+      return;
+    }
+
+    if (totalDailyChapters > MAX_DAILY_CHAPTERS) {
+      const remaining = Math.max(0, MAX_DAILY_CHAPTERS - chaptersAlreadyLoggedForSelectedDate);
+      setBibleError(
+        `Daily limit is ${MAX_DAILY_CHAPTERS} chapters. You already logged ${chaptersAlreadyLoggedForSelectedDate} chapter(s) for ${bibleDate} (${remaining} remaining today).`
+      );
       return;
     }
 
     if (didJournal && !bibleTakeaway.trim()) {
-      setLogError('Please enter a 1-sentence takeaway to earn the +2 SM journaling bonus.');
+      setBibleError('Please enter a 1-sentence takeaway to earn the +2 SM journaling bonus.');
       return;
     }
 
-    setIsSubmittingLog(true);
+    setIsSubmittingBible(true);
 
     try {
       const displayName = user?.displayName || user?.email?.split('@')[0] || 'Berean Student';
       const formattedRange = formatChapterRanges(selectedChapters);
-      const passageLabel = chCount > 0 ? `${selectedBook} ${formattedRange}` : `${selectedBook} (Study & Meditation)`;
+      const passageLabel = `${selectedBook} ${formattedRange}`;
 
       const newBibleEntry = {
         userId: user.uid,
@@ -627,21 +663,18 @@ export default function App() {
       await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'bibleStudyLogs'), newBibleEntry);
       await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'bibleStudyLogs'), newBibleEntry);
 
-      setLogSuccess(`Logged +${calculatedScriptureMiles} Scripture Miles (${passageLabel})!`);
+      setBibleSuccess(`Logged +${calculatedScriptureMiles} Scripture Miles (${passageLabel})!`);
       setBibleTakeaway('');
       setBibleActionStep('');
       setVersesMemorized(0);
       setDidDeepDive(false);
 
-      setTimeout(() => {
-        setLogSuccess('');
-        setActiveTab('dashboard');
-      }, 1500);
+      setTimeout(() => setBibleSuccess(''), 3000);
     } catch (err) {
-      setLogError('Failed to record Bible study mileage. Please try again.');
+      setBibleError('Failed to record Bible study mileage. Please try again.');
       console.error(err);
     } finally {
-      setIsSubmittingLog(false);
+      setIsSubmittingBible(false);
     }
   };
 
@@ -727,9 +760,8 @@ export default function App() {
     });
   }, [discussionPosts, forumCategoryFilter, forumSearch]);
 
-  // Calculations: User Prayer Stats (Untouched)
+  // Calculations: User Prayer Stats & Category Breakdown
   const userStats = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
     const now = new Date();
     
     const startOfWeek = new Date(now);
@@ -743,45 +775,62 @@ export default function App() {
     let todayHours = 0;
     let weekHours = 0;
     let total30DayHours = 0;
+    let allTimeHours = 0;
+    const activePrayerDates = new Set();
+    const categoryTotals = {};
+    PRAYER_CATEGORIES.forEach(cat => { categoryTotals[cat] = 0; });
 
     userLogs.forEach(log => {
-      const logDateObj = new Date(log.date);
+      const logDateObj = new Date(`${log.date}T00:00:00`);
       const hrs = Number(log.duration) || 0;
-      if (log.date === todayStr) todayHours += hrs;
+      allTimeHours += hrs;
+      if (log.date === todayIso) todayHours += hrs;
       if (logDateObj >= startOfWeek) weekHours += hrs;
       if (logDateObj >= thirtyDaysAgo) total30DayHours += hrs;
+      if (log.date >= BIBLE_CHALLENGE_START && log.date <= BIBLE_CHALLENGE_END) {
+        activePrayerDates.add(log.date);
+      }
+      const cat = log.category || 'Personal Prayer';
+      categoryTotals[cat] = (categoryTotals[cat] || 0) + hrs;
     });
 
-    const goal30Day = 60;
-    const progressPercent = Math.min(100, Math.round((total30DayHours / goal30Day) * 100));
+    const progressPercent = Math.min(100, Math.round((total30DayHours / PRAYER_GOAL_HOURS) * 100));
 
     return {
       todayHours,
       weekHours,
       total30DayHours,
-      goal30Day,
+      allTimeHours,
+      goal30Day: PRAYER_GOAL_HOURS,
       progressPercent,
+      activePrayerDates,
+      categoryTotals,
       totalEntries: userLogs.length
     };
-  }, [userLogs]);
+  }, [userLogs, todayIso]);
 
   // Calculations: User Bible Study Mileage Stats
   const userBibleStats = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
     let todaySM = 0;
+    let todayChapters = 0;
     let challengeSM = 0;
     let challengeChapters = 0;
     let allTimeSM = 0;
+    let allTimeChapters = 0;
     const activeChallengeDates = new Set();
+    const allActiveStudyDates = new Set();
     const bookChapterMap = {};
 
     userBibleLogs.forEach(log => {
       const sm = Number(log.scriptureMiles) || 0;
       const ch = Number(log.chapters) || 0;
       allTimeSM += sm;
+      allTimeChapters += ch;
+      if (log.date) allActiveStudyDates.add(log.date);
 
-      if (log.date === todayStr) {
+      if (log.date === todayIso) {
         todaySM += sm;
+        todayChapters += ch;
       }
       if (log.date >= BIBLE_CHALLENGE_START && log.date <= BIBLE_CHALLENGE_END) {
         challengeSM += sm;
@@ -818,20 +867,48 @@ export default function App() {
 
     return {
       todaySM,
+      todayChapters,
       challengeSM,
       challengeChapters,
       allTimeSM,
+      allTimeChapters,
       progressPercent,
       activeChallengeDates,
+      allActiveStudyDates,
       booksStudiedSummary,
       totalEntries: userBibleLogs.length,
       tier
     };
-  }, [userBibleLogs]);
+  }, [userBibleLogs, todayIso]);
 
-  // Aggregate Prayer Leaderboards (Untouched)
+  // Consecutive Day Streak across Study & Pray
+  const currentStreakDays = useMemo(() => {
+    const activeDates = new Set(userBibleStats.allActiveStudyDates);
+    userLogs.forEach(log => {
+      if (log.date) activeDates.add(log.date);
+    });
+
+    if (activeDates.size === 0) return 0;
+
+    const cursor = new Date(`${todayIso}T00:00:00`);
+    const todayStr = getLocalIsoDate(cursor);
+
+    if (!activeDates.has(todayStr)) {
+      cursor.setDate(cursor.getDate() - 1);
+      const yesterdayStr = getLocalIsoDate(cursor);
+      if (!activeDates.has(yesterdayStr)) return 0;
+    }
+
+    let streak = 0;
+    while (activeDates.has(getLocalIsoDate(cursor))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return streak;
+  }, [userBibleStats.allActiveStudyDates, userLogs, todayIso]);
+
+  // Aggregate Prayer Leaderboards & Total Community Members
   const { leaderboards, totalSubscribers } = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
     const now = new Date();
     
     const startOfWeek = new Date(now);
@@ -851,7 +928,7 @@ export default function App() {
     if (user?.uid) subscriberSet.add(user.uid);
 
     communityLogs.forEach(log => {
-      const logDateObj = new Date(log.date);
+      const logDateObj = new Date(`${log.date}T00:00:00`);
       const hrs = Number(log.duration) || 0;
       const uid = log.userId || 'anon';
       const uName = log.userName || 'Prayer Warrior';
@@ -861,7 +938,7 @@ export default function App() {
       if (!mapAllTime[uid]) mapAllTime[uid] = { id: uid, name: uName, value: 0 };
       mapAllTime[uid].value += hrs;
 
-      if (log.date === todayStr) {
+      if (log.date === todayIso) {
         if (!mapDaily[uid]) mapDaily[uid] = { id: uid, name: uName, value: 0 };
         mapDaily[uid].value += hrs;
       }
@@ -875,6 +952,10 @@ export default function App() {
       }
     });
 
+    communityBibleLogs.forEach(log => {
+      if (log.userId && log.userId !== 'anon') subscriberSet.add(log.userId);
+    });
+
     return {
       leaderboards: {
         alltime: Object.values(mapAllTime).sort((a, b) => b.value - a.value).slice(0, 10),
@@ -884,11 +965,10 @@ export default function App() {
       },
       totalSubscribers: subscriberSet.size
     };
-  }, [communityLogs, user]);
+  }, [communityLogs, communityBibleLogs, user, todayIso]);
 
   // Aggregate Bible Study Mileage Leaderboards
-  const { bibleLeaderboards, totalBibleStudents } = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+  const bibleLeaderboards = useMemo(() => {
     const now = new Date();
     const startOfWeek = new Date(now);
     startOfWeek.setDate(now.getDate() - now.getDay());
@@ -898,22 +978,17 @@ export default function App() {
     const mapDaily = {};
     const mapWeekly = {};
     const map30Days = {};
-    const studentSet = new Set();
-
-    if (user?.uid) studentSet.add(user.uid);
 
     communityBibleLogs.forEach(log => {
-      const logDateObj = new Date(log.date);
+      const logDateObj = new Date(`${log.date}T00:00:00`);
       const sm = Number(log.scriptureMiles) || 0;
       const uid = log.userId || 'anon';
       const uName = log.userName || 'Berean Student';
 
-      if (uid && uid !== 'anon') studentSet.add(uid);
-
       if (!mapAllTime[uid]) mapAllTime[uid] = { id: uid, name: uName, value: 0 };
       mapAllTime[uid].value += sm;
 
-      if (log.date === todayStr) {
+      if (log.date === todayIso) {
         if (!mapDaily[uid]) mapDaily[uid] = { id: uid, name: uName, value: 0 };
         mapDaily[uid].value += sm;
       }
@@ -928,21 +1003,75 @@ export default function App() {
     });
 
     return {
-      bibleLeaderboards: {
-        alltime: Object.values(mapAllTime).sort((a, b) => b.value - a.value).slice(0, 10),
-        daily: Object.values(mapDaily).sort((a, b) => b.value - a.value).slice(0, 10),
-        weekly: Object.values(mapWeekly).sort((a, b) => b.value - a.value).slice(0, 10),
-        '30days': Object.values(map30Days).sort((a, b) => b.value - a.value).slice(0, 10),
-      },
-      totalBibleStudents: studentSet.size
+      alltime: Object.values(mapAllTime).sort((a, b) => b.value - a.value).slice(0, 10),
+      daily: Object.values(mapDaily).sort((a, b) => b.value - a.value).slice(0, 10),
+      weekly: Object.values(mapWeekly).sort((a, b) => b.value - a.value).slice(0, 10),
+      '30days': Object.values(map30Days).sort((a, b) => b.value - a.value).slice(0, 10),
     };
-  }, [communityBibleLogs, user]);
+  }, [communityBibleLogs, todayIso]);
+
+  // Combined & Filtered History Feed (Study + Pray)
+  const combinedHistory = useMemo(() => {
+    const bibleItems = userBibleLogs.map(log => ({
+      ...log,
+      entryType: 'BIBLE'
+    }));
+    const prayerItems = userLogs.map(log => ({
+      ...log,
+      entryType: 'PRAYER'
+    }));
+    const merged = [...bibleItems, ...prayerItems].sort(
+      (a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date)
+    );
+
+    const q = historySearch.trim().toLowerCase();
+
+    return merged.filter(item => {
+      if (historyFilter !== 'ALL' && item.entryType !== historyFilter) return false;
+      if (historyDateFilter && item.date !== historyDateFilter) return false;
+      if (!q) return true;
+
+      const haystack = [
+        item.passage,
+        item.book,
+        item.takeaway,
+        item.actionStep,
+        item.category,
+        item.reflection,
+        item.displayDuration,
+        item.date
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(q);
+    });
+  }, [userBibleLogs, userLogs, historyFilter, historySearch, historyDateFilter]);
+
+  const handleCopySummary = async () => {
+    const memberLabel = user?.displayName || user?.email?.split('@')[0] || 'Member';
+    const summaryText = [
+      `PDM Study & Pray Summary — ${memberLabel} (${todayIso})`,
+      `• Streak: ${currentStreakDays} day(s) | Rank: ${userBibleStats.tier}`,
+      `• Bible Study: ${userBibleStats.challengeSM} SM (${userBibleStats.challengeChapters} ch in Dec 1–30; ${userBibleStats.allTimeChapters} ch all-time)`,
+      `• Prayer Mileage: ${userStats.total30DayHours.toFixed(1)} hrs (30-day) | ${userStats.allTimeHours.toFixed(1)} hrs (all-time)`
+    ].join('\n');
+
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      setCopiedSummary(false);
+    }
+  };
 
   if (authLoading) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white">
         <Sparkles className="w-12 h-12 text-amber-400 animate-spin mb-4" />
-        <p className="text-slate-400 font-medium">Entering Sanctuary...</p>
+        <p className="text-slate-400 font-medium">Entering Study & Pray Sanctuary...</p>
       </div>
     );
   }
@@ -953,14 +1082,15 @@ export default function App() {
       <div className={`min-h-screen ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} flex items-center justify-center p-4 transition-colors duration-300`}>
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-500 to-purple-600 shadow-lg shadow-purple-500/20 mb-4">
-              <Flame className="w-8 h-8 text-white" />
+            <div className="inline-flex items-center justify-center gap-2 px-4 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 via-amber-500 to-purple-600 shadow-lg shadow-purple-500/20 mb-4">
+              <BookOpen className="w-7 h-7 text-white" />
+              <Flame className="w-7 h-7 text-white" />
             </div>
-            <h1 className="text-3xl font-extrabold bg-gradient-to-r from-amber-200 via-amber-400 to-purple-400 bg-clip-text text-transparent">
-              PDM Spiritual Mileage
+            <h1 className="text-3xl font-extrabold bg-gradient-to-r from-emerald-300 via-amber-300 to-purple-400 bg-clip-text text-transparent">
+              PDM Study & Pray
             </h1>
             <p className="text-sm text-slate-400 mt-2">
-              Prayer Endurance, 30-Day Bible Study Mileage & Fellowship Forum.
+              Daily Bible Study Mileage, Prayer Endurance & Fellowship Forum.
             </p>
           </div>
 
@@ -1094,7 +1224,7 @@ export default function App() {
 
                 <button
                   type="submit"
-                  className="w-full py-3 mt-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition active:scale-[0.98]"
+                  className="w-full py-3 mt-2 rounded-xl bg-gradient-to-r from-emerald-500 via-amber-500 to-amber-600 hover:opacity-95 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition active:scale-[0.98]"
                 >
                   {authMode === 'signup' ? 'Create Account' : 'Sign In'}
                 </button>
@@ -1103,76 +1233,55 @@ export default function App() {
           </div>
           
           <div className="mt-6 text-center text-xs text-slate-500">
-            Track Prayer Hours, Choose Bible Chapters & Discuss Together.
+            Acts 6:4 — Give ourselves continually to prayer, and to the ministry of the word.
           </div>
         </div>
       </div>
     );
   }
 
-  // --- AUTHENTICATED MAIN APPLICATION ---
+  // --- AUTHENTICATED MAIN APPLICATION (UNIFIED STUDY & PRAY) ---
+  const studyMetToday = userBibleStats.todayChapters >= MIN_DAILY_CHAPTERS && userBibleStats.todayChapters <= MAX_DAILY_CHAPTERS;
+  const prayMetToday = userStats.todayHours >= 0.5;
+
   return (
     <div className={`min-h-screen ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} transition-colors duration-300 pb-16`}>
       
       {/* Top Navbar */}
-      <header className={`sticky top-0 z-40 border-b ${darkMode ? 'bg-slate-900/80 border-slate-800 backdrop-blur-md' : 'bg-white/80 border-slate-200 backdrop-blur-md'}`}>
+      <header className={`sticky top-0 z-40 border-b ${darkMode ? 'bg-slate-900/85 border-slate-800 backdrop-blur-md' : 'bg-white/85 border-slate-200 backdrop-blur-md'}`}>
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-md ${isBibleMode ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 shadow-emerald-500/20' : 'bg-gradient-to-tr from-amber-500 to-purple-600 shadow-amber-500/20'}`}>
-              {isBibleMode ? <BookOpen className="w-5 h-5 text-white" /> : <Flame className="w-6 h-6 text-white" />}
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center shadow-md bg-gradient-to-tr from-emerald-500 via-amber-500 to-purple-600 shadow-amber-500/20">
+              <Flame className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h1 className={`font-bold text-base leading-tight bg-clip-text text-transparent ${isBibleMode ? 'bg-gradient-to-r from-emerald-300 to-teal-400' : 'bg-gradient-to-r from-amber-300 to-amber-500'}`}>
-                {isBibleMode ? 'PDM Bible Study Mileage' : 'PDM Prayer Mileage Tracker'}
+              <h1 className="font-extrabold text-base leading-tight bg-clip-text text-transparent bg-gradient-to-r from-emerald-300 via-amber-300 to-amber-500">
+                PDM Study & Pray
               </h1>
               <p className="text-[11px] text-slate-400">
-                {isBibleMode
-                  ? '30-Day Challenge • Dec 1 – Dec 30, 2026'
-                  : `30-Day Spiritual Endurance • coming next : Bible Study Milage (${daysUntilDec1}d)`}
+                Bible Study (3–20 ch/day) & Prayer Endurance (30m–3h/day)
               </p>
             </div>
           </div>
 
-          {/* Primary Module Toggle (Prayer Mileage hidden when Bible Study is active) */}
-          <div className={`flex p-1 rounded-xl border ${darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+          {/* Live Dual Status Pills */}
+          <div className="hidden md:flex items-center gap-2">
             <button
               type="button"
-              disabled={!isBibleStudyUnlocked}
-              title={isBibleStudyUnlocked ? '30-Day Bible Study Mileage' : `coming next : Bible Study Milage (${daysUntilDec1}d left until Dec 1, 2026)`}
-              onClick={() => {
-                if (!isBibleStudyUnlocked) return;
-                setTrackerMode('bible');
-                setLogError('');
-                setLogSuccess('');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                !isBibleStudyUnlocked
-                  ? 'opacity-60 cursor-not-allowed text-slate-400 bg-slate-900/70 border border-slate-800/80'
-                  : isBibleMode
-                    ? 'bg-emerald-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
-              }`}
+              onClick={() => setActiveTab('log')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold hover:bg-emerald-500/25 transition"
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              {isBibleStudyUnlocked ? (
-                <span>30-Day Bible Study</span>
-              ) : (
-                <span className="whitespace-nowrap">
-                  coming next : Bible Study Milage ({daysUntilDec1}d)
-                </span>
-              )}
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Study Today: {userBibleStats.todayChapters}/{MAX_DAILY_CHAPTERS} ch ({userBibleStats.todaySM} SM)</span>
             </button>
-
-            {!isBibleMode && (
-              <button
-                type="button"
-                onClick={() => { setTrackerMode('prayer'); setLogError(''); setLogSuccess(''); }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950 shadow"
-              >
-                <Flame className="w-3.5 h-3.5" />
-                <span>Prayer Mileage</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveTab('log')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold hover:bg-amber-500/25 transition"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>Pray Today: {userStats.todayHours.toFixed(1)} hrs</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -1185,7 +1294,7 @@ export default function App() {
             </button>
 
             <div className={`hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border ${darkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-100'}`}>
-              <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${isBibleMode ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400' : 'bg-amber-500/20 border border-amber-500/40 text-amber-400'}`}>
+              <div className="w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs bg-gradient-to-tr from-emerald-500/30 to-amber-500/30 border border-amber-500/40 text-amber-300">
                 {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
               </div>
               <span className="text-xs font-semibold max-w-[120px] truncate">
@@ -1207,71 +1316,69 @@ export default function App() {
       {/* Main Content Area */}
       <main className="max-w-6xl mx-auto px-4 pt-6 space-y-6">
 
-        {/* Dec 1 – Dec 30, 2026 Challenge Banner (Shown in Bible Study Mode) */}
-        {isBibleMode && (
-          <div className={`p-5 rounded-3xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${darkMode ? 'bg-gradient-to-r from-emerald-950/60 via-slate-900 to-teal-950/50 border-emerald-500/30' : 'bg-emerald-50 border-emerald-200'}`}>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  {challengeContext.status === 'upcoming'
-                    ? `Starts Dec 1, 2026 • In ${challengeContext.daysUntilStart} Day(s)`
-                    : challengeContext.status === 'active'
-                      ? `Live Challenge • Day ${challengeContext.currentDay.day} of 30 (${challengeContext.currentDay.label})`
-                      : 'Dec 1–30, 2026 Challenge Cohort'}
-                </span>
-                <span className="text-xs font-semibold text-teal-400 flex items-center gap-1">
-                  <Award className="w-3.5 h-3.5" /> Rank: {userBibleStats.tier}
-                </span>
-              </div>
-              <h2 className="text-base sm:text-lg font-extrabold">
-                30-Day Custom Bible Study Mileage (Dec 1 – Dec 30, 2026)
-              </h2>
-              <p className="text-xs text-slate-400">
-                Choose any Bible book and select the exact chapters you cover each day to build Scripture Miles.
-              </p>
+        {/* Unified Study & Pray Cohort Banner */}
+        <div className={`p-5 rounded-3xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${darkMode ? 'bg-gradient-to-r from-emerald-950/50 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                {challengeContext.status === 'active'
+                  ? `30-Day Cohort • Day ${challengeContext.currentDay.day} of 30 (${challengeContext.currentDay.label})`
+                  : challengeContext.status === 'upcoming'
+                    ? `Dec 1–30 Cohort • Starts in ${challengeContext.daysUntilStart}d`
+                    : 'Study & Pray 30-Day Cohort'}
+              </span>
+              <span className="text-xs font-semibold text-teal-400 flex items-center gap-1">
+                <Award className="w-3.5 h-3.5" /> Rank: {userBibleStats.tier}
+              </span>
+              <span className="text-xs font-semibold text-amber-300 flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5" /> Streak: {currentStreakDays}d
+              </span>
             </div>
-
-            <button
-              onClick={() => {
-                setBibleDate(challengeContext.status === 'active' ? todayIso : BIBLE_CHALLENGE_START);
-                setActiveTab('log');
-              }}
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition shrink-0 self-start lg:self-center"
-            >
-              + Choose & Log Chapters
-            </button>
+            <h2 className="text-base sm:text-lg font-extrabold">
+              Give Ourselves Continually to the Word & Prayer
+            </h2>
+            <p className="text-xs text-slate-400">
+              Daily Rhythm: Study <strong className="text-emerald-300">{MIN_DAILY_CHAPTERS}–{MAX_DAILY_CHAPTERS} Bible chapters</strong> and pray <strong className="text-amber-300">30 mins – 3 hours</strong> every day.
+            </p>
           </div>
-        )}
+
+          <button
+            onClick={() => setActiveTab('log')}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-amber-500 hover:opacity-95 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 transition shrink-0 self-start lg:self-center"
+          >
+            + Log Study & Pray
+          </button>
+        </div>
         
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
           <button
             onClick={() => setActiveTab('dashboard')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'dashboard' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20') : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'dashboard' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md' : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
           >
             <Trophy className="w-4 h-4" />
-            {isBibleMode ? 'Bible Dashboard & Leaderboard' : 'Leaderboards & Dashboard'}
+            Dashboard & Leaderboards
           </button>
 
           <button
             onClick={() => setActiveTab('log')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'log' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20') : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'log' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md' : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
           >
             <Plus className="w-4 h-4" />
-            {isBibleMode ? 'Log Daily Chapters' : 'Log Prayer Hours'}
+            Log Study & Pray
           </button>
 
           <button
             onClick={() => setActiveTab('challenge')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'challenge' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20') : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'challenge' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md' : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
           >
             <Calendar className="w-4 h-4" />
-            {isBibleMode ? '30-Day Tracker & Books Covered' : '30-Day Mileage Status'}
+            30-Day Tracker & Books
           </button>
 
           <button
             onClick={() => setActiveTab('forum')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'forum' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20') : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'forum' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md' : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
           >
             <MessageSquare className="w-4 h-4" />
             Discussion Forum ({discussionPosts.length})
@@ -1279,695 +1386,757 @@ export default function App() {
 
           <button
             onClick={() => setActiveTab('history')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'history' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20') : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 ${activeTab === 'history' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow-md' : darkMode ? 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'}`}
           >
             <BookmarkCheck className="w-4 h-4" />
-            {isBibleMode ? `My Study Logs (${userBibleStats.totalEntries})` : `My Prayer Logs (${userStats.totalEntries})`}
+            My Logs ({userBibleStats.totalEntries + userStats.totalEntries})
           </button>
         </div>
 
         {/* =====================================================================
-            VIEW 1: LOGGING VIEW (CUSTOM BIBLE CHAPTERS OR PRAYER HOURS)
+            VIEW 1: SIDE-BY-SIDE LOGGING (BIBLE STUDY + PRAYER MILEAGE)
            ===================================================================== */}
         {activeTab === 'log' && (
-          isBibleMode ? (
-            <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className={`p-6 rounded-3xl border h-fit ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
-                <div className="flex items-center gap-2 mb-4 text-emerald-400 font-bold text-sm">
-                  <Compass className="w-4 h-4" />
-                  <span>Scripture Miles Guide</span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* LEFT 7 COLUMNS: BIBLE STUDY LOGGING */}
+            <div className={`lg:col-span-7 p-6 sm:p-7 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-emerald-500/30 shadow-xl' : 'bg-white border-slate-200 shadow-md'}`}>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-emerald-400" />
+                    1. Log Bible Study
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Min {MIN_DAILY_CHAPTERS} – Max {MAX_DAILY_CHAPTERS} chapters/day ({chaptersAlreadyLoggedForSelectedDate}/{MAX_DAILY_CHAPTERS} logged on {bibleDate}).
+                  </p>
                 </div>
-                <ul className="space-y-3 text-xs text-slate-400">
-                  <li className="flex items-start gap-2">
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>Your Choice of Chapters:</strong> Pick any Old or New Testament book and select the exact chapters you read today.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>1 SM / Chapter:</strong> Every selected chapter covered earns 1 Scripture Mile.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>+2 SM Journaling:</strong> Add a 1-sentence takeaway & action step.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>+2 SM / Verse & +5 SM Deep Dive:</strong> Bonus miles for memorization and cross-reference study.</span>
-                  </li>
-                </ul>
+                <div className="px-3.5 py-1.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-extrabold">
+                  +{calculatedScriptureMiles} SM
+                </div>
               </div>
 
-              <div className={`md:col-span-2 p-6 sm:p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800 shadow-xl' : 'bg-white border-slate-200 shadow-md'}`}>
-                <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+              {bibleError && (
+                <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+                  <Info className="w-4 h-4 shrink-0" />
+                  <span>{bibleError}</span>
+                </div>
+              )}
+
+              {bibleSuccess && (
+                <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{bibleSuccess}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleBibleLogSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
-                      <BookOpen className="w-5 h-5 text-emerald-400" />
-                      Choose & Log Bible Chapters
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Select your Bible book, pick the chapters covered today, and submit your mileage.
-                    </p>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Testament</label>
+                    <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+                      {['ALL', 'OT', 'NT'].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => handleTestamentChange(t)}
+                          className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${testamentFilter === t ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="px-3.5 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-extrabold">
-                    +{calculatedScriptureMiles} Scripture Miles
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Bible Book ({activeBookObj.chapters} ch)</label>
+                    <select
+                      value={selectedBook}
+                      onChange={(e) => handleBookChange(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs sm:text-sm outline-none transition text-white font-semibold"
+                    >
+                      {filteredBooks.map((book) => (
+                        <option key={book.name} value={book.name}>
+                          {book.name} ({book.chapters} ch)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={bibleDate}
+                      onChange={(e) => { setBibleDate(e.target.value); setBibleError(''); }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs sm:text-sm outline-none transition text-white"
+                    />
                   </div>
                 </div>
 
-                {logError && (
-                  <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
-                    <Info className="w-4 h-4 shrink-0" />
-                    <span>{logError}</span>
-                  </div>
-                )}
-
-                {logSuccess && (
-                  <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{logSuccess}</span>
-                  </div>
-                )}
-
-                <form onSubmit={handleBibleLogSubmit} className="space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1">Testament Filter</label>
-                      <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        {['ALL', 'OT', 'NT'].map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => handleTestamentChange(t)}
-                            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition ${testamentFilter === t ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1">Bible Book ({activeBookObj.chapters} ch)</label>
-                      <select
-                        value={selectedBook}
-                        onChange={(e) => handleBookChange(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-sm outline-none transition text-white font-semibold"
-                      >
-                        {filteredBooks.map((book) => (
-                          <option key={book.name} value={book.name}>
-                            {book.name} ({book.chapters} ch)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1">Date Covered</label>
-                      <input
-                        type="date"
-                        value={bibleDate}
-                        onChange={(e) => setBibleDate(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-sm outline-none transition text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                        <CheckSquare className="w-4 h-4 text-emerald-400" />
-                        Select Chapters Covered in {selectedBook}:
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedChapters(Array.from({ length: activeBookObj.chapters }, (_, i) => i + 1))}
-                          className="text-[11px] font-semibold text-emerald-400 hover:underline"
-                        >
-                          Select All ({activeBookObj.chapters})
-                        </button>
-                        <span className="text-slate-600">|</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedChapters([])}
-                          className="text-[11px] font-semibold text-slate-400 hover:text-white"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400">Quick range:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={activeBookObj.chapters}
-                        value={rangeFrom}
-                        onChange={(e) => setRangeFrom(e.target.value)}
-                        className="w-16 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-center text-white font-bold outline-none focus:border-emerald-500"
-                      />
-                      <span className="text-slate-400">to</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={activeBookObj.chapters}
-                        value={rangeTo}
-                        onChange={(e) => setRangeTo(e.target.value)}
-                        className="w-16 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-center text-white font-bold outline-none focus:border-emerald-500"
-                      />
+                <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                      <CheckSquare className="w-4 h-4 text-emerald-400" />
+                      Chapters in {selectedBook} (Min {MIN_DAILY_CHAPTERS}, Max {MAX_DAILY_CHAPTERS}):
+                    </span>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={applyChapterRange}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold hover:bg-emerald-500/30 transition"
+                        onClick={handleSelectMaxChapters}
+                        className="text-[11px] font-semibold text-emerald-400 hover:underline"
                       >
-                        Apply Range
+                        Select {activeBookObj.chapters > MAX_DAILY_CHAPTERS ? `Max (${MAX_DAILY_CHAPTERS})` : `All (${activeBookObj.chapters})`}
                       </button>
-                    </div>
-
-                    <div className="max-h-44 overflow-y-auto pr-1 grid grid-cols-6 sm:grid-cols-10 gap-1.5 pt-1">
-                      {Array.from({ length: activeBookObj.chapters }, (_, idx) => {
-                        const chNum = idx + 1;
-                        const isSelected = selectedChapters.includes(chNum);
-                        return (
-                          <button
-                            key={chNum}
-                            type="button"
-                            onClick={() => toggleChapter(chNum)}
-                            className={`py-1.5 rounded-lg text-xs font-bold transition ${
-                              isSelected
-                                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                                : 'bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-600 hover:text-white'
-                            }`}
-                          >
-                            {chNum}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-emerald-400 font-bold">
-                        {selectedChapters.length > 0
-                          ? `Selected: ${selectedBook} ${formatChapterRanges(selectedChapters)}`
-                          : 'No chapters selected yet'}
-                      </span>
-                      <span className="text-slate-400 font-semibold">
-                        {selectedChapters.length} chapter(s) = {selectedChapters.length} SM
-                      </span>
+                      <span className="text-slate-600">|</span>
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedChapters([]); setBibleError(''); }}
+                        className="text-[11px] font-semibold text-slate-400 hover:text-white"
+                      >
+                        Clear
+                      </button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${didJournal ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-slate-800 bg-slate-950'}`}>
-                      <div>
-                        <span className="text-xs font-bold block text-white">Daily Journal</span>
-                        <span className="text-[10px] text-slate-400">Summary + action</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-emerald-400">+2</span>
-                        <input
-                          type="checkbox"
-                          checked={didJournal}
-                          onChange={(e) => setDidJournal(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-500"
-                        />
-                      </div>
-                    </label>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-slate-400">Range:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={activeBookObj.chapters}
+                      value={rangeFrom}
+                      onChange={(e) => setRangeFrom(e.target.value)}
+                      className="w-14 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center text-white font-bold outline-none focus:border-emerald-500"
+                    />
+                    <span className="text-slate-400">to</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={activeBookObj.chapters}
+                      value={rangeTo}
+                      onChange={(e) => setRangeTo(e.target.value)}
+                      className="w-14 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center text-white font-bold outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={applyChapterRange}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold hover:bg-emerald-500/30 transition"
+                    >
+                      Apply
+                    </button>
+                  </div>
 
-                    <label className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${didDeepDive ? 'border-teal-500/50 bg-teal-500/10' : 'border-slate-800 bg-slate-950'}`}>
-                      <div>
-                        <span className="text-xs font-bold block text-white">Deep Dive</span>
-                        <span className="text-[10px] text-slate-400">30-min word study</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-teal-400">+5</span>
-                        <input
-                          type="checkbox"
-                          checked={didDeepDive}
-                          onChange={(e) => setDidDeepDive(e.target.checked)}
-                          className="w-4 h-4 accent-teal-500"
-                        />
-                      </div>
-                    </label>
+                  <div className="max-h-40 overflow-y-auto pr-1 grid grid-cols-6 sm:grid-cols-10 gap-1.5 pt-1">
+                    {Array.from({ length: activeBookObj.chapters }, (_, idx) => {
+                      const chNum = idx + 1;
+                      const isSelected = selectedChapters.includes(chNum);
+                      return (
+                        <button
+                          key={chNum}
+                          type="button"
+                          onClick={() => toggleChapter(chNum)}
+                          className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                            isSelected
+                              ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                              : 'bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-600 hover:text-white'
+                          }`}
+                        >
+                          {chNum}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                    <div className="p-3 rounded-xl border border-slate-800 bg-slate-950 flex items-center justify-between">
-                      <div>
-                        <span className="text-xs font-bold block text-white">Memory Verses</span>
-                        <span className="text-[10px] text-slate-400">+2 SM per verse</span>
-                      </div>
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className={`font-bold ${selectedChapters.length < MIN_DAILY_CHAPTERS ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {selectedChapters.length > 0
+                        ? `Selected: ${selectedBook} ${formatChapterRanges(selectedChapters)}`
+                        : `Select at least ${MIN_DAILY_CHAPTERS} chapters`}
+                    </span>
+                    <span className={`font-semibold ${selectedChapters.length < MIN_DAILY_CHAPTERS || selectedChapters.length > MAX_DAILY_CHAPTERS ? 'text-amber-400' : 'text-slate-400'}`}>
+                      {selectedChapters.length} / {MAX_DAILY_CHAPTERS} ch ({selectedChapters.length} SM)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${didJournal ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-slate-800 bg-slate-950'}`}>
+                    <div>
+                      <span className="text-xs font-bold block text-white">Journal</span>
+                      <span className="text-[10px] text-slate-400">Takeaway</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-emerald-400">+2</span>
+                      <input
+                        type="checkbox"
+                        checked={didJournal}
+                        onChange={(e) => setDidJournal(e.target.checked)}
+                        className="w-4 h-4 accent-emerald-500"
+                      />
+                    </div>
+                  </label>
+
+                  <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${didDeepDive ? 'border-teal-500/50 bg-teal-500/10' : 'border-slate-800 bg-slate-950'}`}>
+                    <div>
+                      <span className="text-xs font-bold block text-white">Deep Dive</span>
+                      <span className="text-[10px] text-slate-400">Word study</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-teal-400">+5</span>
+                      <input
+                        type="checkbox"
+                        checked={didDeepDive}
+                        onChange={(e) => setDidDeepDive(e.target.checked)}
+                        className="w-4 h-4 accent-teal-500"
+                      />
+                    </div>
+                  </label>
+
+                  <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950 flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold block text-white">Verses</span>
+                      <span className="text-[10px] text-slate-400">+2 SM each</span>
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={versesMemorized}
+                      onChange={(e) => setVersesMemorized(e.target.value)}
+                      className="w-12 px-1.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center text-xs font-bold text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    1-Sentence Takeaway / Revelation {didJournal && <span className="text-emerald-400">*</span>}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={bibleTakeaway}
+                    onChange={(e) => setBibleTakeaway(e.target.value)}
+                    placeholder="What key truth stood out from today's chapters?"
+                    className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs sm:text-sm outline-none transition resize-none text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Obedience / Action Step (Optional)</label>
+                  <input
+                    type="text"
+                    value={bibleActionStep}
+                    onChange={(e) => setBibleActionStep(e.target.value)}
+                    placeholder="How will you apply what you studied today?"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs sm:text-sm outline-none transition text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingBible}
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/25 transition disabled:opacity-50"
+                >
+                  {isSubmittingBible
+                    ? 'Saving Study Log...'
+                    : `+ Log ${selectedChapters.length} Chapter(s) (+${calculatedScriptureMiles} SM)`}
+                </button>
+              </form>
+            </div>
+
+            {/* RIGHT 5 COLUMNS: PRAYER MILEAGE LOGGING */}
+            <div className={`lg:col-span-5 p-6 sm:p-7 rounded-3xl border h-fit ${darkMode ? 'bg-slate-900/90 border-amber-500/30 shadow-xl' : 'bg-white border-slate-200 shadow-md'}`}>
+              <div className="mb-5">
+                <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
+                  <Flame className="w-5 h-5 text-amber-400" />
+                  2. Log Prayer Mileage
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Minimum 30 minutes, maximum 3 hours per session.
+                </p>
+              </div>
+
+              {prayerError && (
+                <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+                  <Info className="w-4 h-4 shrink-0" />
+                  <span>{prayerError}</span>
+                </div>
+              )}
+
+              {prayerSuccess && (
+                <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{prayerSuccess}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleLogSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Prayer Duration</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[11px] text-slate-500 mb-1">Hours (0 - 3)</span>
                       <input
                         type="number"
                         min={0}
-                        max={20}
-                        value={versesMemorized}
-                        onChange={(e) => setVersesMemorized(e.target.value)}
-                        className="w-14 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center text-xs font-bold text-white outline-none focus:border-emerald-500"
+                        max={3}
+                        value={logHours}
+                        onChange={(e) => setLogHours(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition text-white font-bold"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">
-                      1-Sentence Takeaway / Revelation {didJournal && <span className="text-emerald-400">*</span>}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={bibleTakeaway}
-                      onChange={(e) => setBibleTakeaway(e.target.value)}
-                      placeholder="What key truth stood out from the chapters you covered today?"
-                      className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-sm outline-none transition resize-none text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Obedience / Action Step (Optional)</label>
-                    <input
-                      type="text"
-                      value={bibleActionStep}
-                      onChange={(e) => setBibleActionStep(e.target.value)}
-                      placeholder="One concrete way you will practice what you studied today..."
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-sm outline-none transition text-white"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmittingLog}
-                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/25 transition disabled:opacity-50"
-                  >
-                    {isSubmittingLog
-                      ? 'Recording Chapters Covered...'
-                      : `+ Log ${selectedChapters.length} Chapter(s) (+${calculatedScriptureMiles} SM)`}
-                  </button>
-                </form>
-              </div>
-            </div>
-          ) : (
-            /* ORIGINAL PRAYER MILEAGE LOG VIEW (UNTOUCHED) */
-            <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className={`p-6 rounded-3xl border h-fit ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
-                <div className="flex items-center gap-2 mb-4 text-amber-400 font-bold text-sm">
-                  <Sparkles className="w-4 h-4" />
-                  <span>Sanctuary Guidelines</span>
-                </div>
-                <ul className="space-y-3 text-xs text-slate-400">
-                  <li className="flex items-start gap-2">
-                    <span className="text-amber-400 font-bold">•</span>
-                    <span>Log your personal prayer time daily with accurate hours and minutes.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-amber-400 font-bold">•</span>
-                    <span>Each entry must be at least 30 minutes and maximum 3 hours.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-amber-400 font-bold">•</span>
-                    <span>Aim for the 60-hour target over the 30-day spiritual endurance cycle.</span>
-                  </li>
-                </ul>
-              </div>
-
-              <div className={`md:col-span-2 p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800 shadow-xl' : 'bg-white border-slate-200 shadow-md'}`}>
-                <div className="mb-6">
-                  <h2 className="text-xl font-bold flex items-center gap-2">
-                    <Clock className="w-5 h-5 text-amber-400" />
-                    Record Prayer Mileage
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Specify your exact hours and minutes of devotion. Minimum 30 minutes, maximum 3 hours daily.
-                  </p>
-                </div>
-
-                {logError && (
-                  <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
-                    <Info className="w-4 h-4 shrink-0" />
-                    <span>{logError}</span>
-                  </div>
-                )}
-
-                {logSuccess && (
-                  <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{logSuccess}</span>
-                  </div>
-                )}
-
-                <form onSubmit={handleLogSubmit} className="space-y-5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Prayer Duration (Exact Time)</label>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <span className="block text-[11px] text-slate-500 mb-1">Hours (0 - 3)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={3}
-                          value={logHours}
-                          onChange={(e) => setLogHours(e.target.value)}
-                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition text-white font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="block text-[11px] text-slate-500 mb-1">Minutes (0 - 59)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={59}
-                          value={logMinutes}
-                          onChange={(e) => setLogMinutes(e.target.value)}
-                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition text-white font-bold"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-2 text-xs text-amber-400 font-medium">
-                      Total: {parseInt(logHours || 0)} hr(s) {parseInt(logMinutes || 0)} min(s)
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1">Prayer Category</label>
-                      <select
-                        value={prayerCategory}
-                        onChange={(e) => setPrayerCategory(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition"
-                      >
-                        <option value="Personal Prayer">Personal Prayer</option>
-                        <option value="Intercession">Intercession</option>
-                        <option value="Healing & Deliverance">Healing & Deliverance</option>
-                        <option value="Missions & Evangelism">Missions & Evangelism </option>
-                        <option value="Families">Families</option>
-                      </select>
-                    </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1">Date</label>
+                      <span className="block text-[11px] text-slate-500 mb-1">Minutes (0 - 59)</span>
                       <input
-                        type="date"
-                        value={logDate}
-                        onChange={(e) => setLogDate(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition"
+                        type="number"
+                        min={0}
+                        max={59}
+                        value={logMinutes}
+                        onChange={(e) => setLogMinutes(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition text-white font-bold"
                       />
                     </div>
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">Reflection / Notes (Optional)</label>
-                    <textarea
-                      rows={3}
-                      value={reflection}
-                      onChange={(e) => setReflection(e.target.value)}
-                      placeholder="What scriptures or burdens did you carry in prayer today?"
-                      className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-sm outline-none transition resize-none"
-                    />
+                  <div className="mt-1.5 text-xs text-amber-400 font-semibold">
+                    Total: {parseInt(logHours || 0, 10)} hr(s) {parseInt(logMinutes || 0, 10)} min(s)
                   </div>
+                </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSubmittingLog}
-                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition disabled:opacity-50"
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Prayer Category</label>
+                  <select
+                    value={prayerCategory}
+                    onChange={(e) => setPrayerCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-xs sm:text-sm outline-none transition text-white"
                   >
-                    {isSubmittingLog ? 'Recording Session...' : '+ Submit Prayer Log'}
-                  </button>
-                </form>
-              </div>
+                    {PRAYER_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Date</label>
+                  <input
+                    type="date"
+                    value={logDate}
+                    onChange={(e) => setLogDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-xs sm:text-sm outline-none transition text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Prayer Focus / Burdens (Optional)</label>
+                  <textarea
+                    rows={3}
+                    value={reflection}
+                    onChange={(e) => setReflection(e.target.value)}
+                    placeholder="What scriptures or burdens did you pray through today?"
+                    className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 focus:border-amber-500 text-xs sm:text-sm outline-none transition resize-none text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingPrayer}
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition disabled:opacity-50"
+                >
+                  {isSubmittingPrayer ? 'Recording Prayer...' : '+ Submit Prayer Log'}
+                </button>
+              </form>
             </div>
-          )
+          </div>
         )}
 
         {/* =====================================================================
-            VIEW 2: DASHBOARD & LEADERBOARDS
+            VIEW 2: UNIFIED DASHBOARD & DUAL LEADERBOARDS (STUDY + PRAY)
            ===================================================================== */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
+            {/* 4 Key Metrics Covering Both Study & Pray */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">
-                    {isBibleMode ? 'Bible Cohort Members' : 'Total Subscribers'}
-                  </span>
-                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
-                    <Users className="w-4 h-4" />
+                  <span className="text-xs font-semibold text-slate-400">Today's Bible Study</span>
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                    <BookOpen className="w-4 h-4" />
                   </div>
                 </div>
                 <div className="mt-3">
-                  <span className="text-2xl font-extrabold text-purple-400">
-                    {isBibleMode ? totalBibleStudents : totalSubscribers}
-                  </span>
+                  <span className="text-2xl font-extrabold text-emerald-400">{userBibleStats.todaySM} SM</span>
                   <span className="text-xs text-slate-400 ml-1.5 font-medium">
-                    {isBibleMode ? 'bereans' : 'warriors'}
+                    ({userBibleStats.todayChapters}/{MAX_DAILY_CHAPTERS} ch)
                   </span>
                 </div>
               </div>
 
               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">
-                    {isBibleMode ? "Today's Scripture Miles" : "Today's Mileage"}
-                  </span>
-                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${isBibleMode ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border border-amber-500/20 text-amber-400'}`}>
-                    {isBibleMode ? <BookOpen className="w-4 h-4" /> : <Flame className="w-4 h-4" />}
+                  <span className="text-xs font-semibold text-slate-400">Today's Prayer Mileage</span>
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
+                    <Flame className="w-4 h-4" />
                   </div>
                 </div>
                 <div className="mt-3">
-                  <span className={`text-2xl font-extrabold ${isBibleMode ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {isBibleMode ? userBibleStats.todaySM : userStats.todayHours.toFixed(1)}
-                  </span>
-                  <span className="text-xs text-slate-400 ml-1.5 font-medium">
-                    {isBibleMode ? 'SM earned' : 'hrs logged'}
-                  </span>
+                  <span className="text-2xl font-extrabold text-amber-400">{userStats.todayHours.toFixed(1)}</span>
+                  <span className="text-xs text-slate-400 ml-1.5 font-medium">hrs logged</span>
                 </div>
               </div>
 
               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">
-                    {isBibleMode ? 'Dec 1–30 Cumulative' : '30-Day Cumulative'}
-                  </span>
+                  <span className="text-xs font-semibold text-slate-400">30-Day Study Mileage</span>
                   <div className="w-8 h-8 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-400 flex items-center justify-center">
                     <TrendingUp className="w-4 h-4" />
                   </div>
                 </div>
                 <div className="mt-3">
-                  <span className="text-2xl font-extrabold text-teal-400">
-                    {isBibleMode ? userBibleStats.challengeSM : userStats.total30DayHours.toFixed(1)}
-                  </span>
+                  <span className="text-2xl font-extrabold text-teal-400">{userBibleStats.challengeSM}</span>
                   <span className="text-xs text-slate-400 ml-1.5 font-medium">
-                    {isBibleMode ? `/ ${BIBLE_GOAL_SM} SM target` : '/ 60 hrs target'}
+                    / {BIBLE_GOAL_SM} SM ({userBibleStats.challengeChapters} ch)
                   </span>
                 </div>
               </div>
 
               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">
-                    {isBibleMode ? 'Chapters Covered (Dec 1–30)' : 'Goal Progress'}
-                  </span>
-                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-                    <CheckCircle2 className="w-4 h-4" />
+                  <span className="text-xs font-semibold text-slate-400">30-Day Prayer Mileage</span>
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
+                    <Users className="w-4 h-4" />
                   </div>
                 </div>
                 <div className="mt-3">
-                  <span className="text-2xl font-extrabold text-blue-400">
-                    {isBibleMode ? userBibleStats.challengeChapters : `${userStats.progressPercent}%`}
-                  </span>
+                  <span className="text-2xl font-extrabold text-purple-400">{userStats.total30DayHours.toFixed(1)}</span>
                   <span className="text-xs text-slate-400 ml-1.5 font-medium">
-                    {isBibleMode ? `chapters (${userBibleStats.activeChallengeDates.size}/30 days)` : 'completed'}
+                    / {PRAYER_GOAL_HOURS} hrs ({userStats.progressPercent}%)
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            {/* Today's Rhythm Checklist + Prayer Category Breakdown */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-4`}>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold flex items-center gap-2">
+                    <CheckSquare className="w-4 h-4 text-emerald-400" />
+                    Today's Rhythm Checklist ({todayIso})
+                  </h3>
+                  <span className="text-xs font-extrabold text-amber-300">{currentStreakDays}d Streak</span>
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${studyMetToday ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-slate-800 bg-slate-950/60'}`}>
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className={`w-4 h-4 ${studyMetToday ? 'text-emerald-400' : 'text-slate-600'}`} />
+                      <div>
+                        <span className="font-bold block">Bible Study ({MIN_DAILY_CHAPTERS}–{MAX_DAILY_CHAPTERS} chapters)</span>
+                        <span className="text-[11px] text-slate-400">
+                          Logged today: {userBibleStats.todayChapters} chapter(s) ({userBibleStats.todaySM} SM)
+                        </span>
+                      </div>
+                    </div>
+                    <span className={`font-extrabold ${studyMetToday ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {studyMetToday ? 'Done' : 'Pending'}
+                    </span>
+                  </div>
+
+                  <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${prayMetToday ? 'border-amber-500/40 bg-amber-500/10' : 'border-slate-800 bg-slate-950/60'}`}>
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className={`w-4 h-4 ${prayMetToday ? 'text-amber-400' : 'text-slate-600'}`} />
+                      <div>
+                        <span className="font-bold block">Prayer Endurance (Min 30m – Max 3h)</span>
+                        <span className="text-[11px] text-slate-400">
+                          Logged today: {userStats.todayHours.toFixed(1)} hr(s)
+                        </span>
+                      </div>
+                    </div>
+                    <span className={`font-extrabold ${prayMetToday ? 'text-amber-400' : 'text-slate-400'}`}>
+                      {prayMetToday ? 'Done' : 'Pending'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-4`}>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-400" />
+                    Prayer Category Breakdown
+                  </h3>
+                  <span className="text-xs font-extrabold text-amber-400">
+                    {userStats.allTimeHours.toFixed(1)} hrs total
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  {PRAYER_CATEGORIES.map((cat) => {
+                    const hrs = userStats.categoryTotals[cat] || 0;
+                    const pct = userStats.allTimeHours > 0 ? Math.min(100, Math.round((hrs / userStats.allTimeHours) * 100)) : 0;
+                    return (
+                      <div key={cat} className="space-y-1">
+                        <div className="flex justify-between font-semibold">
+                          <span className="text-slate-300">{cat}</span>
+                          <span className="text-amber-400">{hrs.toFixed(1)} hrs ({pct}%)</span>
+                        </div>
+                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                          <div className="bg-amber-500 h-full transition-all duration-300" style={{ width: `${pct}%` }}></div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Period Selector for Both Leaderboards */}
+            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-6`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-bold flex items-center gap-2">
-                    <Trophy className={`w-5 h-5 ${isBibleMode ? 'text-emerald-400' : 'text-amber-400'}`} />
-                    {isBibleMode ? 'Top Bereans (Bible Study Mileage)' : 'Top Prayer Warriors'}
+                    <Trophy className="w-5 h-5 text-amber-400" />
+                    Study & Pray Leaderboards ({totalSubscribers} Active Members)
                   </h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    {isBibleMode
-                      ? 'Recognizing members logging daily Bible chapters and Scripture Miles (Dec 1–30, 2026).'
-                      : 'Recognizing dedicated prayer mileage rankings across all members.'}
+                    Tracking community consistency in both Bible Study Mileage and Prayer Hours.
                   </p>
                 </div>
 
                 <div className="flex bg-slate-800/60 p-1 rounded-xl self-start sm:self-auto border border-slate-700/50 flex-wrap gap-1">
                   <button
                     onClick={() => setLeaderboardTab('alltime')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'alltime' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow' : 'bg-amber-500 text-slate-950 shadow') : 'text-slate-400 hover:text-white'}`}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'alltime' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
                   >
                     All Total
                   </button>
                   <button
                     onClick={() => setLeaderboardTab('daily')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'daily' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow' : 'bg-amber-500 text-slate-950 shadow') : 'text-slate-400 hover:text-white'}`}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'daily' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
                   >
                     Daily
                   </button>
                   <button
                     onClick={() => setLeaderboardTab('weekly')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'weekly' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow' : 'bg-amber-500 text-slate-950 shadow') : 'text-slate-400 hover:text-white'}`}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === 'weekly' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
                   >
                     Weekly
                   </button>
                   <button
                     onClick={() => setLeaderboardTab('30days')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === '30days' ? (isBibleMode ? 'bg-emerald-500 text-slate-950 shadow' : 'bg-amber-500 text-slate-950 shadow') : 'text-slate-400 hover:text-white'}`}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${leaderboardTab === '30days' ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'}`}
                   >
-                    {isBibleMode ? 'Dec 1–30' : '30-Day'}
+                    30-Day
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-3">
-                {(isBibleMode ? bibleLeaderboards[leaderboardTab] : leaderboards[leaderboardTab]).length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
-                    {isBibleMode
-                      ? 'No Scripture Miles logged for this period yet. Choose your Bible chapters to get started!'
-                      : 'No active records found for this period yet. Switch to "All Total" to view total member mileage!'}
-                  </div>
-                ) : (
-                  (isBibleMode ? bibleLeaderboards[leaderboardTab] : leaderboards[leaderboardTab]).map((item, index) => {
-                    const rank = index + 1;
-                    return (
-                      <div key={item.id} className={`flex items-center justify-between p-3.5 rounded-2xl border ${item.id === user.uid ? (isBibleMode ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-amber-500/50 bg-amber-500/5') : darkMode ? 'border-slate-800 bg-slate-950/40' : 'border-slate-100 bg-slate-50'}`}>
-                        <div className="flex items-center gap-3">
-                          <span className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold ${rank === 1 ? (isBibleMode ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950') : rank === 2 ? 'bg-slate-300 text-slate-950' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-800 text-slate-400'}`}>
-                            {rank}
-                          </span>
-                          <span className="text-xs font-semibold">{item.name}</span>
-                        </div>
-                        <span className={`text-xs font-bold ${isBibleMode ? 'text-emerald-400' : 'text-amber-400'}`}>
-                          {isBibleMode ? `${item.value} SM` : `${item.value.toFixed(1)} hrs`}
-                        </span>
+              {/* Dual Side-by-Side Leaderboards */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Bible Study Leaderboard */}
+                <div className={`p-4 sm:p-5 rounded-2xl border ${darkMode ? 'bg-slate-950/60 border-emerald-500/20' : 'bg-slate-50 border-slate-200'}`}>
+                  <h3 className="text-sm font-extrabold text-emerald-400 flex items-center gap-2 mb-3">
+                    <BookOpen className="w-4 h-4" />
+                    Top Bible Study (Scripture Miles)
+                  </h3>
+                  <div className="space-y-2.5">
+                    {bibleLeaderboards[leaderboardTab].length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No Scripture Miles logged for this period yet.
                       </div>
-                    );
-                  })
-                )}
+                    ) : (
+                      bibleLeaderboards[leaderboardTab].map((item, index) => {
+                        const rank = index + 1;
+                        return (
+                          <div key={item.id} className={`flex items-center justify-between p-3 rounded-xl border ${item.id === user.uid ? 'border-emerald-500/50 bg-emerald-500/10' : darkMode ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-white'}`}>
+                            <div className="flex items-center gap-2.5">
+                              <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold ${rank === 1 ? 'bg-emerald-500 text-slate-950' : rank === 2 ? 'bg-slate-300 text-slate-950' : rank === 3 ? 'bg-teal-700 text-white' : 'bg-slate-800 text-slate-400'}`}>
+                                {rank}
+                              </span>
+                              <span className="text-xs font-semibold">{item.name}</span>
+                            </div>
+                            <span className="text-xs font-extrabold text-emerald-400">{item.value} SM</span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Prayer Mileage Leaderboard */}
+                <div className={`p-4 sm:p-5 rounded-2xl border ${darkMode ? 'bg-slate-950/60 border-amber-500/20' : 'bg-slate-50 border-slate-200'}`}>
+                  <h3 className="text-sm font-extrabold text-amber-400 flex items-center gap-2 mb-3">
+                    <Flame className="w-4 h-4" />
+                    Top Prayer Warriors (Hours)
+                  </h3>
+                  <div className="space-y-2.5">
+                    {leaderboards[leaderboardTab].length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        No prayer hours logged for this period yet.
+                      </div>
+                    ) : (
+                      leaderboards[leaderboardTab].map((item, index) => {
+                        const rank = index + 1;
+                        return (
+                          <div key={item.id} className={`flex items-center justify-between p-3 rounded-xl border ${item.id === user.uid ? 'border-amber-500/50 bg-amber-500/10' : darkMode ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-white'}`}>
+                            <div className="flex items-center gap-2.5">
+                              <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold ${rank === 1 ? 'bg-amber-500 text-slate-950' : rank === 2 ? 'bg-slate-300 text-slate-950' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-800 text-slate-400'}`}>
+                                {rank}
+                              </span>
+                              <span className="text-xs font-semibold">{item.name}</span>
+                            </div>
+                            <span className="text-xs font-extrabold text-amber-400">{item.value.toFixed(1)} hrs</span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         )}
 
         {/* =====================================================================
-            VIEW 3: 30-DAY CHALLENGE CALENDAR & BOOKS COVERED
+            VIEW 3: 30-DAY TRACKER (BIBLE STUDY + PRAYER PROGRESS & BOOKS)
            ===================================================================== */}
         {activeTab === 'challenge' && (
-          isBibleMode ? (
-            <div className="space-y-6">
-              <div className={`p-6 sm:p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-6`}>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
-                      <Calendar className="w-5 h-5 text-emerald-400" />
-                      30-Day Consistency Calendar (Dec 1 – Dec 30, 2026)
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Target: {BIBLE_GOAL_SM} Scripture Miles • Active Days Logged: {userBibleStats.activeChallengeDates.size} / 30 days
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-sm font-extrabold text-emerald-400">{userBibleStats.challengeSM} / {BIBLE_GOAL_SM} SM</span>
-                    <span className="block text-[11px] text-slate-400">{userBibleStats.progressPercent}% of 30-Day Goal</span>
-                  </div>
+          <div className="space-y-6">
+            {/* Dual 30-Day Progress Bars */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-emerald-500/30' : 'bg-white border-slate-200 shadow-sm'} space-y-3`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-emerald-400" />
+                    30-Day Bible Study Target
+                  </h2>
+                  <span className="text-xs font-extrabold text-emerald-400">
+                    {userBibleStats.challengeSM} / {BIBLE_GOAL_SM} SM ({userBibleStats.progressPercent}%)
+                  </span>
                 </div>
-
+                <p className="text-xs text-slate-400">
+                  {userBibleStats.challengeChapters} chapters covered across {userBibleStats.activeChallengeDates.size} / 30 days.
+                </p>
                 <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden">
                   <div className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-500" style={{ width: `${userBibleStats.progressPercent}%` }}></div>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-6 gap-2.5 pt-2">
-                  {CHALLENGE_DAYS.map((item) => {
-                    const isLogged = userBibleStats.activeChallengeDates.has(item.date);
-                    const isToday = item.date === todayIso;
-                    return (
-                      <button
-                        key={item.day}
-                        type="button"
-                        onClick={() => {
-                          setBibleDate(item.date);
-                          setActiveTab('log');
-                        }}
-                        className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between gap-2 ${
-                          isLogged
-                            ? 'border-emerald-500/50 bg-emerald-500/15'
+              <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-amber-500/30' : 'bg-white border-slate-200 shadow-sm'} space-y-3`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Flame className="w-5 h-5 text-amber-400" />
+                    30-Day Prayer Endurance Target
+                  </h2>
+                  <span className="text-xs font-extrabold text-amber-400">
+                    {userStats.total30DayHours.toFixed(1)} / {PRAYER_GOAL_HOURS} hrs ({userStats.progressPercent}%)
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {userStats.activePrayerDates.size} / 30 days logged in the current challenge window.
+                </p>
+                <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden">
+                  <div className="bg-gradient-to-r from-amber-500 to-orange-400 h-full transition-all duration-500" style={{ width: `${userStats.progressPercent}%` }}></div>
+                </div>
+              </div>
+            </div>
+
+            {/* 30-Day Combined Calendar Grid */}
+            <div className={`p-6 sm:p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-4`}>
+              <div>
+                <h3 className="text-lg font-bold flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-teal-400" />
+                  30-Day Study & Pray Consistency Calendar (Dec 1 – Dec 30, 2026)
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Click any day to log your Bible chapters and prayer hours for that date.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-6 gap-2.5 pt-2">
+                {CHALLENGE_DAYS.map((item) => {
+                  const studied = userBibleStats.activeChallengeDates.has(item.date);
+                  const prayed = userStats.activePrayerDates.has(item.date);
+                  const bothDone = studied && prayed;
+                  const isToday = item.date === todayIso;
+
+                  return (
+                    <button
+                      key={item.day}
+                      type="button"
+                      onClick={() => {
+                        setBibleDate(item.date);
+                        setLogDate(item.date);
+                        setActiveTab('log');
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between gap-2 ${
+                        bothDone
+                          ? 'border-emerald-500/60 bg-gradient-to-br from-emerald-500/15 to-amber-500/15'
+                          : studied || prayed
+                            ? 'border-teal-500/40 bg-slate-900'
                             : isToday
-                              ? 'border-teal-400 bg-teal-500/10'
+                              ? 'border-amber-400 bg-amber-500/10'
                               : darkMode
                                 ? 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                                 : 'border-slate-200 bg-slate-50 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold text-white">Day {item.day}</span>
-                          {isLogged && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-                        </div>
-                        <span className="text-[11px] text-slate-400">{item.label}</span>
-                        <span className={`text-[10px] font-bold ${isLogged ? 'text-emerald-400' : 'text-teal-400'}`}>
-                          {isLogged ? 'Logged ✓' : '+ Log Chapters'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={`p-6 sm:p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-                <h3 className="text-lg font-bold flex items-center gap-2 mb-1">
-                  <BookOpen className="w-5 h-5 text-teal-400" />
-                  Bible Books & Chapters Covered
-                </h3>
-                <p className="text-xs text-slate-400 mb-5">
-                  Automatic tracker showing every book and specific chapter range you have logged.
-                </p>
-
-                {userBibleStats.booksStudiedSummary.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">
-                    No chapters covered yet. Click "Log Daily Chapters" to choose a book and record your progress!
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {userBibleStats.booksStudiedSummary.map((item) => (
-                      <div key={item.book} className={`p-4 rounded-2xl border ${darkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-bold text-sm">{item.book}</span>
-                          <span className="text-xs font-extrabold text-emerald-400">
-                            {item.coveredCount}/{item.totalInBook} ch ({item.percent}%)
-                          </span>
-                        </div>
-                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden my-2">
-                          <div className="bg-emerald-500 h-full" style={{ width: `${item.percent}%` }}></div>
-                        </div>
-                        <p className="text-[11px] text-slate-400">
-                          Chapters: <span className="text-slate-200 font-medium">{item.formattedChapters}</span>
-                        </p>
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-white">Day {item.day}</span>
+                        {bothDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <span className="text-[11px] text-slate-400">{item.label}</span>
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                        <span className={studied ? 'text-emerald-400' : 'text-slate-500'}>
+                          {studied ? 'Study ✓' : 'Study'}
+                        </span>
+                        <span className="text-slate-600">•</span>
+                        <span className={prayed ? 'text-amber-400' : 'text-slate-500'}>
+                          {prayed ? 'Pray ✓' : 'Pray'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          ) : (
-            /* ORIGINAL PRAYER 30-DAY STATUS (UNTOUCHED) */
-            <div className={`p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} max-w-3xl mx-auto`}>
-              <h2 className="text-xl font-bold flex items-center gap-2 mb-2">
-                <TrendingUp className="w-5 h-5 text-emerald-400" />
-                30-Day Spiritual Endurance Status
-              </h2>
-              <p className="text-xs text-slate-400 mb-6">Target: 60 cumulative hours across 30 days.</p>
-              
-              <div className="space-y-4">
-                <div className="flex justify-between text-xs font-semibold">
-                  <span>Progress: {userStats.total30DayHours.toFixed(1)} hrs</span>
-                  <span>{userStats.progressPercent}%</span>
+
+            {/* Bible Books & Chapters Covered */}
+            <div className={`p-6 sm:p-8 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+              <h3 className="text-lg font-bold flex items-center gap-2 mb-1">
+                <BookOpen className="w-5 h-5 text-emerald-400" />
+                Bible Books & Chapters Covered
+              </h3>
+              <p className="text-xs text-slate-400 mb-5">
+                Automatic tracker showing every book and chapter range you have studied.
+              </p>
+
+              {userBibleStats.booksStudiedSummary.length === 0 ? (
+                <p className="text-xs text-slate-500 py-6 text-center">
+                  No chapters covered yet. Click "Log Study & Pray" to record your first session!
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {userBibleStats.booksStudiedSummary.map((item) => (
+                    <div key={item.book} className={`p-4 rounded-2xl border ${darkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold text-sm">{item.book}</span>
+                        <span className="text-xs font-extrabold text-emerald-400">
+                          {item.coveredCount}/{item.totalInBook} ch ({item.percent}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden my-2">
+                        <div className="bg-emerald-500 h-full" style={{ width: `${item.percent}%` }}></div>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Chapters: <span className="text-slate-200 font-medium">{item.formattedChapters}</span>
+                      </p>
+                    </div>
+                  ))}
                 </div>
-                <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden">
-                  <div className="bg-gradient-to-r from-amber-500 to-emerald-400 h-full transition-all duration-500" style={{ width: `${userStats.progressPercent}%` }}></div>
-                </div>
-              </div>
+              )}
             </div>
-          )
+          </div>
         )}
 
         {/* =====================================================================
@@ -1975,14 +2144,13 @@ export default function App() {
            ===================================================================== */}
         {activeTab === 'forum' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Column: Create New Discussion Post */}
             <div className={`p-6 rounded-3xl border h-fit ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
               <h2 className="text-lg font-bold flex items-center gap-2 mb-1">
-                <MessageSquare className={`w-5 h-5 ${isBibleMode ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <MessageSquare className="w-5 h-5 text-emerald-400" />
                 Start a Discussion
               </h2>
               <p className="text-xs text-slate-400 mb-4">
-                Share a scripture revelation, prayer request, or encouragement with the community.
+                Share a scripture revelation, prayer burden, or encouragement with the community.
               </p>
 
               {postError && (
@@ -2014,12 +2182,12 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">Scripture / Mileage Tag (Optional)</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1">Scripture / Prayer Tag (Optional)</label>
                   <input
                     type="text"
                     value={postPassageTag}
                     onChange={(e) => setPostPassageTag(e.target.value)}
-                    placeholder="e.g. John 3:16 or Day 1 • Matthew 5"
+                    placeholder="e.g. John 3:16 or Intercession"
                     className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs outline-none transition text-white"
                   />
                 </div>
@@ -2038,11 +2206,7 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={isPostingDiscussion}
-                  className={`w-full py-3 rounded-xl font-bold text-xs shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50 ${
-                    isBibleMode
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20'
-                  }`}
+                  className="w-full py-3 rounded-xl font-bold text-xs shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50 bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{isPostingDiscussion ? 'Publishing...' : 'Post to Forum'}</span>
@@ -2050,7 +2214,6 @@ export default function App() {
               </form>
             </div>
 
-            {/* Right Column: Filter Bar + Threads + Comment Replies */}
             <div className="lg:col-span-2 space-y-4">
               <div className={`p-4 rounded-3xl border space-y-3 ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
                 <div className="relative">
@@ -2070,7 +2233,7 @@ export default function App() {
                     onClick={() => setForumCategoryFilter('ALL')}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 transition ${
                       forumCategoryFilter === 'ALL'
-                        ? (isBibleMode ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950')
+                        ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950'
                         : 'bg-slate-800/70 text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2083,7 +2246,7 @@ export default function App() {
                       onClick={() => setForumCategoryFilter(cat)}
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 transition ${
                         forumCategoryFilter === cat
-                          ? (isBibleMode ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950')
+                          ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950'
                           : 'bg-slate-800/70 text-slate-400 hover:text-white'
                       }`}
                     >
@@ -2103,10 +2266,9 @@ export default function App() {
                     const replyCount = post.replies.length;
                     return (
                       <div key={post.id} className={`p-5 sm:p-6 rounded-3xl border space-y-4 ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-                        {/* Post Header */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${isBibleMode ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'}`}>
+                            <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                               {(post.authorName || 'B').charAt(0).toUpperCase()}
                             </div>
                             <div>
@@ -2127,12 +2289,10 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Post Body */}
                         <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-line text-slate-200">
                           {post.content}
                         </p>
 
-                        {/* Comments / Replies Section */}
                         <div className="pt-3 border-t border-slate-800/80 space-y-3">
                           <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
                             <CornerDownRight className="w-3.5 h-3.5 text-emerald-400" />
@@ -2153,7 +2313,6 @@ export default function App() {
                             </div>
                           )}
 
-                          {/* Reply Input Form */}
                           <form onSubmit={(e) => handleAddReply(e, post.id)} className="flex items-center gap-2 pt-1">
                             <input
                               type="text"
@@ -2165,11 +2324,7 @@ export default function App() {
                             <button
                               type="submit"
                               disabled={submittingReplyId === post.id || !(replyDrafts[post.id] || '').trim()}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition disabled:opacity-40 ${
-                                isBibleMode
-                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                              }`}
+                              className="px-3.5 py-2 rounded-xl text-xs font-bold transition disabled:opacity-40 bg-emerald-500 hover:bg-emerald-400 text-slate-950"
                             >
                               {submittingReplyId === post.id ? '...' : 'Reply'}
                             </button>
@@ -2185,23 +2340,91 @@ export default function App() {
         )}
 
         {/* =====================================================================
-            VIEW 5: HISTORY / LOGS
+            VIEW 5: UNIFIED STUDY & PRAY LOGS HISTORY (READ-ONLY RECORDS)
            ===================================================================== */}
         {activeTab === 'history' && (
-          isBibleMode ? (
-            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} max-w-3xl mx-auto`}>
-              <h2 className="text-xl font-bold flex items-center gap-2 mb-4">
+          <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} max-w-3xl mx-auto space-y-5`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-bold flex items-center gap-2">
                 <BookmarkCheck className="w-5 h-5 text-emerald-400" />
-                My Bible Study Mileage Logs
+                My Study & Pray Logs
               </h2>
-              <div className="space-y-3">
-                {userBibleLogs.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">You haven't logged any Bible chapters yet.</p>
-                ) : (
-                  userBibleLogs.map((log) => (
-                    <div key={log.id} className={`p-4 rounded-2xl border ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleCopySummary}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition"
+                >
+                  {copiedSummary ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
+                  <span>{copiedSummary ? 'Copied Summary' : 'Copy Summary'}</span>
+                </button>
+
+                <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
+                  {[
+                    { id: 'ALL', label: `All (${userBibleStats.totalEntries + userStats.totalEntries})` },
+                    { id: 'BIBLE', label: `Bible Study (${userBibleStats.totalEntries})` },
+                    { id: 'PRAYER', label: `Prayer (${userStats.totalEntries})` }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        historyFilter === tab.id
+                          ? 'bg-gradient-to-r from-emerald-500 to-amber-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Search & Date Filter Bar */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2 relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search passages, takeaways, categories, or reflections..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs outline-none transition text-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={historyDateFilter}
+                  onChange={(e) => setHistoryDateFilter(e.target.value)}
+                  className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs outline-none transition text-white"
+                />
+                {historyDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoryDateFilter('')}
+                    className="px-2.5 py-2 rounded-xl bg-slate-800 text-[11px] font-semibold text-slate-300 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {combinedHistory.length === 0 ? (
+                <p className="text-xs text-slate-500 py-6 text-center">No Study & Pray logs match your current view.</p>
+              ) : (
+                combinedHistory.map((log) =>
+                  log.entryType === 'BIBLE' ? (
+                    <div key={`bible-${log.id}`} className={`p-4 rounded-2xl border ${darkMode ? 'border-emerald-500/25 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
                       <div className="flex justify-between items-center text-xs font-semibold mb-1">
-                        <span className="text-emerald-400">
+                        <span className="text-emerald-400 flex items-center gap-1.5">
+                          <BookOpen className="w-3.5 h-3.5" />
                           {log.passage} {log.testament ? `(${log.testament})` : ''}
                         </span>
                         <span className="text-slate-400">{log.date}</span>
@@ -2216,35 +2439,23 @@ export default function App() {
                       {log.takeaway && <p className="text-xs text-slate-300 mt-2 italic">"{log.takeaway}"</p>}
                       {log.actionStep && <p className="text-[11px] text-emerald-300 mt-1">Action: {log.actionStep}</p>}
                     </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ) : (
-            /* ORIGINAL PRAYER LOG HISTORY (UNTOUCHED) */
-            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} max-w-3xl mx-auto`}>
-              <h2 className="text-xl font-bold flex items-center gap-2 mb-4">
-                <Clock className="w-5 h-5 text-amber-400" />
-                My Prayer Logs
-              </h2>
-              <div className="space-y-3">
-                {userLogs.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">You haven't logged any prayer sessions yet.</p>
-                ) : (
-                  userLogs.map((log) => (
-                    <div key={log.id} className={`p-4 rounded-2xl border ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
+                  ) : (
+                    <div key={`prayer-${log.id}`} className={`p-4 rounded-2xl border ${darkMode ? 'border-amber-500/25 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
                       <div className="flex justify-between items-center text-xs font-semibold mb-1">
-                        <span className="text-amber-400">{log.category}</span>
+                        <span className="text-amber-400 flex items-center gap-1.5">
+                          <Flame className="w-3.5 h-3.5" />
+                          {log.category}
+                        </span>
                         <span className="text-slate-400">{log.date}</span>
                       </div>
-                      <div className="text-sm font-bold">{log.displayDuration}</div>
+                      <div className="text-sm font-extrabold text-amber-300">{log.displayDuration}</div>
                       {log.reflection && <p className="text-xs text-slate-300 mt-2 italic">"{log.reflection}"</p>}
                     </div>
-                  ))
-                )}
-              </div>
+                  )
+                )
+              )}
             </div>
-          )
+          </div>
         )}
 
       </main>
